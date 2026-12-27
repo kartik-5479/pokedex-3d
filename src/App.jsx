@@ -12,11 +12,13 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-import { FEATURED_POKEMON, getTypeTheme, STAT_LABELS } from './data/types';
+import { ALL_TYPES, FEATURED_POKEMON, getTypeTheme, STAT_LABELS } from './data/types';
 import {
   fetchPokemon,
   fetchEvolutionChain,
   fetchPokemonPage,
+  fetchAllPokemonNames,
+  fetchAbilityDetails,
 } from './lib/pokeapi';
 
 import PokedexSlider from './components/slider/PokedexSlider';
@@ -56,6 +58,16 @@ const PokeballLogo = () => (
   </span>
 );
 
+function getQueryPokemon() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const val = params.get('p');
+    return val ? val.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [pokemonList, setPokemonList] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -65,15 +77,18 @@ export default function App() {
   // Toggle between animated Showdown sprites and high-res official artwork
   const [useAnimated, setUseAnimated] = useState(false);
 
-  // Search state
+  // Search state + cached 1025-name autocomplete index
   const [searchQuery, setSearchQuery] = useState('');
   const [searchError, setSearchError] = useState('');
+  const [pokemonIndex, setPokemonIndex] = useState([]);
 
   // Stats Drawer + smooth close state
   const [statsPokemon, setStatsPokemon] = useState(null);
   const [isStatsClosing, setIsStatsClosing] = useState(false);
   const [evoChain, setEvoChain] = useState([]);
   const [loadingEvo, setLoadingEvo] = useState(false);
+  const [abilityDetails, setAbilityDetails] = useState({});
+  const [loadingAbilities, setLoadingAbilities] = useState(false);
   const [isShiny, setIsShiny] = useState(false);
 
   // Compare & Team modals
@@ -84,11 +99,17 @@ export default function App() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isSearchClosing, setIsSearchClosing] = useState(false);
 
-  // Browse All modal + smooth close state
+  // Browse All modal + type filter + smooth close state
   const [isBrowseOpen, setIsBrowseOpen] = useState(false);
   const [isBrowseClosing, setIsBrowseClosing] = useState(false);
+  const [browseType, setBrowseType] = useState('all');
   const [browseOffset, setBrowseOffset] = useState(0);
-  const [browseData, setBrowseData] = useState({ items: [], total: 1025, hasNext: true, hasPrev: false });
+  const [browseData, setBrowseData] = useState({
+    items: [],
+    total: 1025,
+    hasNext: true,
+    hasPrev: false,
+  });
   const [loadingBrowse, setLoadingBrowse] = useState(false);
 
   // Random loading state
@@ -137,16 +158,49 @@ export default function App() {
     }
   }, [team]);
 
-  // Initial load of featured Pokémon
+  // Initial load of featured Pokémon + honor ?p=<name|id> URL query param
   useEffect(() => {
     let alive = true;
     setLoadingInitial(true);
     setInitError('');
 
+    const urlTarget = getQueryPokemon();
+
     Promise.all(FEATURED_POKEMON.map(p => fetchPokemon(p.name)))
-      .then(results => {
+      .then(async results => {
         if (!alive) return;
-        setPokemonList(results);
+
+        let initialList = results;
+        let initialIdx = 0;
+
+        if (urlTarget) {
+          const matchIdx = results.findIndex(
+            p => p.slug === urlTarget || String(p.id) === urlTarget
+          );
+          if (matchIdx !== -1) {
+            initialIdx = matchIdx;
+          } else {
+            try {
+              const targetPokemon = await fetchPokemon(urlTarget);
+              if (!alive) return;
+              const existingAfterFetch = results.findIndex(
+                p => p.id === targetPokemon.id
+              );
+              if (existingAfterFetch !== -1) {
+                initialIdx = existingAfterFetch;
+              } else {
+                initialList = [...results, targetPokemon];
+                initialIdx = initialList.length - 1;
+              }
+            } catch {
+              // Invalid ?p= value: gracefully fall back to first featured Pokémon
+              initialIdx = 0;
+            }
+          }
+        }
+
+        setPokemonList(initialList);
+        setActiveIndex(initialIdx);
         setLoadingInitial(false);
       })
       .catch(err => {
@@ -154,6 +208,12 @@ export default function App() {
         setInitError(err.message || 'Failed to load PokéAPI data.');
         setLoadingInitial(false);
       });
+
+    fetchAllPokemonNames()
+      .then(index => {
+        if (alive) setPokemonIndex(index);
+      })
+      .catch(() => {});
 
     return () => {
       alive = false;
@@ -174,35 +234,60 @@ export default function App() {
     });
   }, [pokemonList]);
 
-  // Load evolution chain whenever stats drawer opens
+  // Load evolution chain & ability descriptions whenever stats drawer opens
   useEffect(() => {
     let alive = true;
-    if (!statsPokemon?.evolutionChainUrl) {
+    if (!statsPokemon) {
       setEvoChain([]);
+      setAbilityDetails({});
       return undefined;
     }
 
-    setLoadingEvo(true);
-    fetchEvolutionChain(statsPokemon.evolutionChainUrl)
-      .then(chain => {
-        if (alive) setEvoChain(chain);
-      })
-      .finally(() => {
-        if (alive) setLoadingEvo(false);
-      });
+    if (statsPokemon.evolutionChainUrl) {
+      setLoadingEvo(true);
+      fetchEvolutionChain(statsPokemon.evolutionChainUrl)
+        .then(chain => {
+          if (alive) setEvoChain(chain);
+        })
+        .finally(() => {
+          if (alive) setLoadingEvo(false);
+        });
+    } else {
+      setEvoChain([]);
+    }
+
+    if (statsPokemon.abilities?.length) {
+      setLoadingAbilities(true);
+      Promise.all(
+        statsPokemon.abilities.map(a => fetchAbilityDetails(a.slug || a.name.toLowerCase()))
+      )
+        .then(results => {
+          if (!alive) return;
+          const map = {};
+          results.forEach(item => {
+            map[item.slug] = item;
+          });
+          setAbilityDetails(map);
+        })
+        .finally(() => {
+          if (alive) setLoadingAbilities(false);
+        });
+    } else {
+      setAbilityDetails({});
+    }
 
     return () => {
       alive = false;
     };
-  }, [statsPokemon?.evolutionChainUrl]);
+  }, [statsPokemon]);
 
-  // Load browse page whenever modal opens or offset changes
+  // Load browse page whenever modal opens, type filter changes, or offset changes
   useEffect(() => {
     let alive = true;
     if (!isBrowseOpen) return undefined;
 
     setLoadingBrowse(true);
-    fetchPokemonPage(24, browseOffset)
+    fetchPokemonPage(24, browseOffset, browseType)
       .then(data => {
         if (alive) setBrowseData(data);
       })
@@ -213,7 +298,27 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [isBrowseOpen, browseOffset]);
+  }, [isBrowseOpen, browseOffset, browseType]);
+
+  // Instant autocomplete matches (top 6)
+  const searchSuggestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || !pokemonIndex.length) return [];
+    const startsWith = [];
+    const includes = [];
+
+    for (const entry of pokemonIndex) {
+      const idStr = String(entry.id);
+      if (entry.slug.startsWith(q) || entry.name.toLowerCase().startsWith(q) || idStr === q) {
+        startsWith.push(entry);
+      } else if (entry.slug.includes(q) || entry.name.toLowerCase().includes(q) || idStr.includes(q)) {
+        includes.push(entry);
+      }
+      if (startsWith.length >= 6) break;
+    }
+
+    return [...startsWith, ...includes].slice(0, 6);
+  }, [searchQuery, pokemonIndex]);
 
   const activePokemon = pokemonList[activeIndex] || null;
   const activeTheme = useMemo(
@@ -221,11 +326,25 @@ export default function App() {
     [activePokemon?.primaryType]
   );
 
+  // Sync active Pokémon background color + URL query param (?p=<slug>)
   useEffect(() => {
     if (activeTheme?.pastel) {
       document.body.style.backgroundColor = activeTheme.pastel;
     }
   }, [activeTheme]);
+
+  useEffect(() => {
+    if (!activePokemon?.slug || loadingInitial) return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('p') !== activePokemon.slug) {
+        url.searchParams.set('p', activePokemon.slug);
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      /* ignore history errors */
+    }
+  }, [activePokemon?.slug, loadingInitial]);
 
   // Helper to add/jump to a Pokémon in the slider
   const openPokemonInSlider = useCallback(async nameOrId => {
@@ -242,6 +361,17 @@ export default function App() {
     });
     return found;
   }, []);
+
+  // Respond to browser Back/Forward navigation if ?p= changes
+  useEffect(() => {
+    const onPopState = () => {
+      const target = getQueryPokemon();
+      if (!target) return;
+      openPokemonInSlider(target).catch(() => {});
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [openPokemonInSlider]);
 
   const handleSearch = useCallback(
     async rawQuery => {
@@ -552,7 +682,7 @@ export default function App() {
         autoplay={!isAnyOverlayOpen}
       />
 
-      {/* Browse All Modal */}
+      {/* Browse All Modal with Type Filter Chips */}
       {isBrowseOpen && (
         <div
           className={`pk-backdrop${isBrowseClosing ? ' is-closing' : ''}`}
@@ -573,7 +703,7 @@ export default function App() {
             className={`pk-modal${isBrowseClosing ? ' is-closing' : ''}`}
             style={{
               width: '100%',
-              maxWidth: '900px',
+              maxWidth: '920px',
               maxHeight: '88vh',
               overflowY: 'auto',
               background: 'rgba(28, 24, 42, 0.96)',
@@ -584,13 +714,14 @@ export default function App() {
             }}
             onClick={e => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>
                   Browse All Pokémon
                 </h2>
                 <div style={{ fontSize: '12px', opacity: 0.65 }}>
-                  Showing {browseOffset + 1}–{Math.min(browseOffset + 24, browseData.total)} of {browseData.total}
+                  Showing {browseData.total === 0 ? 0 : browseOffset + 1}–{Math.min(browseOffset + 24, browseData.total)} of {browseData.total}
+                  {browseType !== 'all' ? ` · ${browseType.toUpperCase()} type` : ''}
                 </div>
               </div>
               <button
@@ -611,6 +742,71 @@ export default function App() {
               >
                 <X size={18} />
               </button>
+            </div>
+
+            {/* Type Filter Chips */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px',
+                marginBottom: '18px',
+                paddingBottom: '14px',
+                borderBottom: '1px solid rgba(255,255,255,0.1)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseType('all');
+                  setBrowseOffset(0);
+                }}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: browseType === 'all' ? '#ffffff' : 'rgba(255,255,255,0.08)',
+                  color: browseType === 'all' ? '#111827' : '#ffffff',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  cursor: 'pointer',
+                }}
+              >
+                All
+              </button>
+              {ALL_TYPES.map(t => {
+                const theme = getTypeTheme(t);
+                const selected = browseType === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setBrowseType(t);
+                      setBrowseOffset(0);
+                    }}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: selected
+                        ? `1px solid ${theme.accent}`
+                        : '1px solid rgba(255,255,255,0.16)',
+                      background: selected ? theme.accent : 'rgba(255,255,255,0.07)',
+                      color: '#ffffff',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      cursor: 'pointer',
+                      opacity: selected ? 1 : 0.82,
+                    }}
+                  >
+                    {t}
+                  </button>
+                );
+              })}
             </div>
 
             {loadingBrowse ? (
@@ -704,7 +900,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Search Overlay (CurvedInput + FoldSend) */}
+      {/* Search Overlay (CurvedInput + Live Autocomplete + FoldSend) */}
       {isSearchOpen && (
         <div
           className={`pk-backdrop${isSearchClosing ? ' is-closing' : ''}`}
@@ -732,7 +928,7 @@ export default function App() {
               padding: '24px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '16px',
+              gap: '14px',
               alignItems: 'center',
             }}
             onClick={e => e.stopPropagation()}
@@ -763,9 +959,12 @@ export default function App() {
 
             <CurvedInput
               value={searchQuery}
-              onChange={setSearchQuery}
+              onChange={val => {
+                setSearchQuery(val);
+                if (searchError) setSearchError('');
+              }}
               onSubmit={val => handleSearch(val).catch(err => setSearchError(err.message))}
-              placeholder="Name or ID (e.g. lucario, 150)..."
+              placeholder="Name or ID (e.g. cha, lucario, 150)..."
               type="text"
               bend={20}
               width="100%"
@@ -774,6 +973,52 @@ export default function App() {
               showIcon={false}
               buttonColor={activeTheme.accent}
             />
+
+            {/* Live Autocomplete Suggestions */}
+            {searchSuggestions.length > 0 && (
+              <div
+                style={{
+                  width: '100%',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '8px',
+                }}
+              >
+                {searchSuggestions.map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSearch(s.slug).catch(err => setSearchError(err.message))}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      borderRadius: '12px',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#fff',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img
+                      src={s.artwork}
+                      alt={s.name}
+                      style={{ width: '34px', height: '34px', objectFit: 'contain', flexShrink: 0 }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {s.name}
+                      </div>
+                      <div style={{ fontSize: '10px', opacity: 0.6 }}>
+                        #{String(s.id).padStart(3, '0')}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {searchError && (
               <div style={{ color: '#fca5a5', fontSize: '13px' }}>{searchError}</div>
@@ -795,7 +1040,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Stats, Evolution Chain, Moves & Type Matchup Drawer */}
+      {/* Stats, Abilities, Evolution Chain, Moves & Type Matchup Drawer */}
       {statsPokemon && (
         <div
           className={`pk-backdrop${isStatsClosing ? ' is-closing' : ''}`}
@@ -1012,6 +1257,61 @@ export default function App() {
                 </div>
               ))}
             </div>
+
+            {/* Abilities with short descriptions */}
+            {statsPokemon.abilities?.length > 0 && (
+              <div>
+                <h3 style={{ margin: '0 0 10px', fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.8 }}>
+                  Abilities
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {statsPokemon.abilities.map(ability => {
+                    const key = ability.slug || ability.name.toLowerCase();
+                    const detail = abilityDetails[key];
+                    return (
+                      <div
+                        key={key}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          background: ability.isHidden
+                            ? 'rgba(250, 204, 21, 0.1)'
+                            : 'rgba(255, 255, 255, 0.06)',
+                          border: ability.isHidden
+                            ? '1px solid rgba(250, 204, 21, 0.32)'
+                            : '1px solid rgba(255, 255, 255, 0.1)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 700 }}>{ability.name}</span>
+                          {ability.isHidden && (
+                            <span
+                              style={{
+                                fontSize: '9px',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.06em',
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background: '#facc15',
+                                color: '#111827',
+                              }}
+                            >
+                              Hidden
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '11.5px', lineHeight: 1.45, opacity: 0.78 }}>
+                          {loadingAbilities && !detail
+                            ? 'Loading description...'
+                            : detail?.description || 'Description unavailable.'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Evolution Chain */}
             <div>

@@ -7,6 +7,8 @@ const pokemonCache = new Map();
 const speciesCache = new Map();
 const typeCache = new Map();
 const evoCache = new Map();
+const abilityCache = new Map();
+let allPokemonIndexCache = null;
 
 function capitalize(str = '') {
   return str
@@ -17,6 +19,11 @@ function capitalize(str = '') {
 
 function cleanFlavorText(text = '') {
   return text.replace(/[\f\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractIdFromUrl(url = '') {
+  const parts = url.split('/').filter(Boolean);
+  return Number(parts[parts.length - 1]);
 }
 
 function normalizePokemon(raw, species = null) {
@@ -81,6 +88,7 @@ function normalizePokemon(raw, species = null) {
     heightMeters: (raw.height || 0) / 10,
     weightKg: (raw.weight || 0) / 10,
     abilities: (raw.abilities || []).map(a => ({
+      slug: a.ability.name,
       name: capitalize(a.ability.name),
       isHidden: a.is_hidden,
     })),
@@ -139,8 +147,70 @@ export async function fetchPokemon(nameOrId) {
 }
 
 /**
- * Fetch and flatten a Pokémon's evolution chain into an ordered array:
- * [{ id, name, sprite, minLevel }]
+ * Fetch and cache the full index of 1025 Pokémon for instant live search autocomplete.
+ */
+export async function fetchAllPokemonNames() {
+  if (allPokemonIndexCache) return allPokemonIndexCache;
+
+  const res = await fetch(`${BASE_URL}/pokemon?limit=1025&offset=0`);
+  if (!res.ok) throw new Error('Failed to load Pokémon index.');
+  const data = await res.json();
+
+  allPokemonIndexCache = (data.results || []).map(entry => {
+    const id = extractIdFromUrl(entry.url);
+    return {
+      id,
+      slug: entry.name,
+      name: capitalize(entry.name),
+      artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`,
+    };
+  });
+
+  return allPokemonIndexCache;
+}
+
+/**
+ * Fetch short English description for an ability from /ability/{name} with caching.
+ */
+export async function fetchAbilityDetails(abilitySlug) {
+  const key = String(abilitySlug || '').trim().toLowerCase();
+  if (!key) return { slug: key, name: '', description: '' };
+  if (abilityCache.has(key)) return abilityCache.get(key);
+
+  try {
+    const res = await fetch(`${BASE_URL}/ability/${encodeURIComponent(key)}`);
+    if (!res.ok) throw new Error('Ability not found');
+    const data = await res.json();
+
+    const effectEntry = (data.effect_entries || []).find(
+      e => e.language?.name === 'en'
+    );
+    const flavorEntry = (data.flavor_text_entries || []).find(
+      e => e.language?.name === 'en'
+    );
+
+    const details = {
+      slug: key,
+      name: capitalize(data.name || key),
+      description: cleanFlavorText(
+        effectEntry?.short_effect || flavorEntry?.flavor_text || 'No description available.'
+      ),
+    };
+    abilityCache.set(key, details);
+    return details;
+  } catch {
+    const fallback = {
+      slug: key,
+      name: capitalize(key),
+      description: 'Description unavailable.',
+    };
+    abilityCache.set(key, fallback);
+    return fallback;
+  }
+}
+
+/**
+ * Fetch and flatten a Pokémon's evolution chain into an ordered array.
  */
 export async function fetchEvolutionChain(evolutionChainUrl) {
   if (!evolutionChainUrl) return [];
@@ -156,8 +226,7 @@ export async function fetchEvolutionChain(evolutionChainUrl) {
     const list = [];
     const walk = (node, minLevel = null) => {
       if (!node?.species) return;
-      const urlParts = node.species.url.split('/').filter(Boolean);
-      const id = Number(urlParts[urlParts.length - 1]);
+      const id = extractIdFromUrl(node.species.url);
       list.push({
         id,
         slug: node.species.name,
@@ -181,15 +250,38 @@ export async function fetchEvolutionChain(evolutionChainUrl) {
 
 /**
  * Fetch a paginated list of Pokémon for the Browse modal.
+ * If typeFilter is provided (e.g. 'fire'), filters by that type using cached /type/{type} data.
  */
-export async function fetchPokemonPage(limit = 24, offset = 0) {
+export async function fetchPokemonPage(limit = 24, offset = 0, typeFilter = 'all') {
+  if (typeFilter && typeFilter !== 'all') {
+    const typeDoc = await fetchTypeData(typeFilter);
+    const allOfType = (typeDoc.pokemon || [])
+      .map(entry => {
+        const id = extractIdFromUrl(entry.pokemon.url);
+        return {
+          id,
+          slug: entry.pokemon.name,
+          name: capitalize(entry.pokemon.name),
+          artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`,
+        };
+      })
+      .filter(p => p.id > 0 && p.id <= 1025);
+
+    const sliced = allOfType.slice(offset, offset + limit);
+    return {
+      items: sliced,
+      total: allOfType.length,
+      hasNext: offset + limit < allOfType.length,
+      hasPrev: offset > 0,
+    };
+  }
+
   const res = await fetch(`${BASE_URL}/pokemon?limit=${limit}&offset=${offset}`);
   if (!res.ok) throw new Error('Failed to load Pokémon list.');
   const data = await res.json();
 
   const items = (data.results || []).map(entry => {
-    const parts = entry.url.split('/').filter(Boolean);
-    const id = Number(parts[parts.length - 1]);
+    const id = extractIdFromUrl(entry.url);
     return {
       id,
       slug: entry.name,
@@ -207,7 +299,7 @@ export async function fetchPokemonPage(limit = 24, offset = 0) {
 }
 
 /**
- * Fetch type damage-relations from PokéAPI with caching.
+ * Fetch type damage-relations & Pokémon roster from PokéAPI with caching.
  */
 export async function fetchTypeData(typeName) {
   const key = String(typeName).toLowerCase();
