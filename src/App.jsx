@@ -74,6 +74,11 @@ export default function App() {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [initError, setInitError] = useState('');
 
+  // Track narrow phone viewport so top action pills never collide
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 640 : false
+  );
+
   // Toggle between animated Showdown sprites and high-res official artwork
   const [useAnimated, setUseAnimated] = useState(false);
 
@@ -82,9 +87,10 @@ export default function App() {
   const [searchError, setSearchError] = useState('');
   const [pokemonIndex, setPokemonIndex] = useState([]);
 
-  // Stats Drawer + smooth close state
+  // Stats Drawer + smooth close + cry mode ('latest' | 'legacy') state
   const [statsPokemon, setStatsPokemon] = useState(null);
   const [isStatsClosing, setIsStatsClosing] = useState(false);
+  const [cryMode, setCryMode] = useState('latest');
   const [evoChain, setEvoChain] = useState([]);
   const [loadingEvo, setLoadingEvo] = useState(false);
   const [abilityDetails, setAbilityDetails] = useState({});
@@ -114,6 +120,20 @@ export default function App() {
 
   // Random loading state
   const [loadingRandom, setLoadingRandom] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 640);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Reset cryMode to 'latest' whenever a new Pokémon is opened in the stats drawer
+  useEffect(() => {
+    if (statsPokemon) {
+      setCryMode('latest');
+    }
+  }, [statsPokemon?.id]);
 
   // Close helpers with exit animations
   const closeStats = useCallback(() => {
@@ -193,7 +213,6 @@ export default function App() {
                 initialIdx = initialList.length - 1;
               }
             } catch {
-              // Invalid ?p= value: gracefully fall back to first featured Pokémon
               initialIdx = 0;
             }
           }
@@ -326,7 +345,6 @@ export default function App() {
     [activePokemon?.primaryType]
   );
 
-  // Sync active Pokémon background color + URL query param (?p=<slug>)
   useEffect(() => {
     if (activeTheme?.pastel) {
       document.body.style.backgroundColor = activeTheme.pastel;
@@ -346,7 +364,6 @@ export default function App() {
     }
   }, [activePokemon?.slug, loadingInitial]);
 
-  // Helper to add/jump to a Pokémon in the slider
   const openPokemonInSlider = useCallback(async nameOrId => {
     const found = await fetchPokemon(nameOrId);
     setPokemonList(prev => {
@@ -362,7 +379,6 @@ export default function App() {
     return found;
   }, []);
 
-  // Respond to browser Back/Forward navigation if ?p= changes
   useEffect(() => {
     const onPopState = () => {
       const target = getQueryPokemon();
@@ -407,6 +423,12 @@ export default function App() {
 
   const isInTeam = statsPokemon ? team.some(m => m.id === statsPokemon.id) : false;
 
+  const selectedCryUrl = statsPokemon
+    ? cryMode === 'legacy' && statsPokemon.cryLegacy
+      ? statsPokemon.cryLegacy
+      : statsPokemon.cryLatest || statsPokemon.cryLegacy || statsPokemon.cry
+    : null;
+
   const playCry = cryUrl => {
     if (!cryUrl) return;
     const audio = new Audio(cryUrl);
@@ -427,7 +449,6 @@ export default function App() {
     }
   };
 
-  // BubbleMenu items
   const menuItems = useMemo(
     () => [
       {
@@ -490,7 +511,6 @@ export default function App() {
     return () => document.removeEventListener('click', onHashClick);
   }, []);
 
-  // Stable renderCenter callback so PokedexSlider never needlessly remounts the image
   const renderCenter = useCallback(
     pokemon => (
       <img
@@ -562,6 +582,22 @@ export default function App() {
   const isAnyOverlayOpen =
     Boolean(statsPokemon) || isCompareOpen || isTeamOpen || isSearchOpen || isBrowseOpen;
 
+  const pillBtnStyle = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: isMobile ? '4px' : '6px',
+    padding: isMobile ? '6px 9px' : '8px 12px',
+    borderRadius: '999px',
+    border: '1px solid rgba(255,255,255,0.45)',
+    background: 'rgba(255,255,255,0.88)',
+    color: '#111827',
+    fontSize: isMobile ? '11px' : '12px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
+    whiteSpace: 'nowrap',
+  };
+
   return (
     <ClickSpark
       sparkColor={[activeTheme.accent, '#ffffff', '#facc15']}
@@ -586,12 +622,14 @@ export default function App() {
       <div
         style={{
           position: 'fixed',
-          top: '2.1em',
-          right: '5.5em',
+          top: isMobile ? '5.3em' : '2.1em',
+          right: isMobile ? '1.1em' : '5.5em',
           zIndex: 99,
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
+          gap: isMobile ? '6px' : '8px',
+          maxWidth: isMobile ? 'calc(100vw - 2.2em)' : 'auto',
+          justifyContent: isMobile ? 'flex-end' : 'flex-start',
         }}
       >
         <button
@@ -599,22 +637,13 @@ export default function App() {
           onClick={() => setUseAnimated(v => !v)}
           title="Toggle Animated Sprite vs Official Artwork"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            borderRadius: '999px',
-            border: '1px solid rgba(255,255,255,0.45)',
+            ...pillBtnStyle,
             background: useAnimated ? '#111827' : 'rgba(255,255,255,0.88)',
             color: useAnimated ? '#ffffff' : '#111827',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
           }}
         >
-          <Sparkles size={14} />
-          <span>{useAnimated ? 'Animated' : 'Art'}</span>
+          <Sparkles size={isMobile ? 12 : 14} />
+          <span>{useAnimated ? 'Anim' : 'Art'}</span>
         </button>
 
         <button
@@ -623,21 +652,11 @@ export default function App() {
           disabled={loadingRandom}
           title="Load a random Pokémon"
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            borderRadius: '999px',
-            border: '1px solid rgba(255,255,255,0.45)',
-            background: 'rgba(255,255,255,0.88)',
-            color: '#111827',
-            fontSize: '12px',
-            fontWeight: 600,
+            ...pillBtnStyle,
             cursor: loadingRandom ? 'wait' : 'pointer',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
           }}
         >
-          <Shuffle size={14} />
+          <Shuffle size={isMobile ? 12 : 14} />
           <span>{loadingRandom ? '...' : 'Random'}</span>
         </button>
 
@@ -648,22 +667,9 @@ export default function App() {
             setIsBrowseOpen(true);
           }}
           title="Browse all Pokémon"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '8px 12px',
-            borderRadius: '999px',
-            border: '1px solid rgba(255,255,255,0.45)',
-            background: 'rgba(255,255,255,0.88)',
-            color: '#111827',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
-          }}
+          style={pillBtnStyle}
         >
-          <Grid size={14} />
+          <Grid size={isMobile ? 12 : 14} />
           <span>Browse</span>
         </button>
       </div>
@@ -1102,7 +1108,7 @@ export default function App() {
               </button>
             </div>
 
-            {/* Artwork + Shiny toggle + Cry */}
+            {/* Artwork + Shiny toggle + Latest/Legacy Cry switcher */}
             <div
               style={{
                 borderRadius: '20px',
@@ -1137,7 +1143,16 @@ export default function App() {
                   <TypeBadge key={t} type={t} />
                 ))}
               </div>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '8px',
+                  marginTop: '4px',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setIsShiny(s => !s)}
@@ -1154,10 +1169,11 @@ export default function App() {
                 >
                   {isShiny ? '✨ Shiny On' : 'Normal'}
                 </button>
-                {statsPokemon.cry && (
+
+                {selectedCryUrl && (
                   <button
                     type="button"
-                    onClick={() => playCry(statsPokemon.cry)}
+                    onClick={() => playCry(selectedCryUrl)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -1172,8 +1188,64 @@ export default function App() {
                       cursor: 'pointer',
                     }}
                   >
-                    <Volume2 size={14} /> Cry
+                    <Volume2 size={14} /> Cry ({cryMode === 'legacy' ? 'Legacy' : 'Latest'})
                   </button>
+                )}
+
+                {(statsPokemon.cryLatest || statsPokemon.cryLegacy) && (
+                  <div
+                    role="group"
+                    aria-label="Cry version"
+                    style={{
+                      display: 'inline-flex',
+                      borderRadius: '999px',
+                      padding: '2px',
+                      background: 'rgba(0, 0, 0, 0.28)',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      disabled={!statsPokemon.cryLatest}
+                      onClick={() => setCryMode('latest')}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '999px',
+                        border: 'none',
+                        background: cryMode === 'latest' ? 'rgba(255,255,255,0.24)' : 'transparent',
+                        color: '#fff',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: statsPokemon.cryLatest ? 'pointer' : 'not-allowed',
+                        opacity: statsPokemon.cryLatest ? 1 : 0.4,
+                      }}
+                    >
+                      Latest
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!statsPokemon.cryLegacy}
+                      title={
+                        statsPokemon.cryLegacy
+                          ? 'Switch to classic/legacy cry'
+                          : 'No legacy cry available for this Pokémon'
+                      }
+                      onClick={() => setCryMode('legacy')}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '999px',
+                        border: 'none',
+                        background: cryMode === 'legacy' ? 'rgba(255,255,255,0.24)' : 'transparent',
+                        color: '#fff',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: statsPokemon.cryLegacy ? 'pointer' : 'not-allowed',
+                        opacity: statsPokemon.cryLegacy ? 1 : 0.4,
+                      }}
+                    >
+                      Legacy
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

@@ -166,13 +166,17 @@
 .pk-bg-name {
   position: absolute;
   margin: 0;
-  font-size: clamp(72px, 16vw, 220px);
+  padding: 0 16px;
+  max-width: 100%;
+  font-size: clamp(54px, 15.5vw, 220px);
   font-weight: 900;
   letter-spacing: -0.02em;
-  line-height: 0.9;
+  line-height: 0.92;
   color: rgba(255, 255, 255, 0.94);
   text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
   z-index: 2;
   pointer-events: none;
   transform: translate3d(0, 0, 0);
@@ -181,8 +185,8 @@
 /* Center Pokémon artwork */
 .pk-center-slot {
   position: relative;
-  width: min(440px, 68vw);
-  height: min(400px, 50vh);
+  width: min(440px, 74vw);
+  height: min(400px, 48vh);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -216,27 +220,36 @@
 /* Bottom tab bar + VIEW STATS button */
 .pk-bottom-bar {
   position: fixed;
-  bottom: 28px;
+  bottom: 24px;
   left: 50%;
   transform: translate3d(-50%, 0, 0);
   z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 96px);
 }
 
 .pk-tabs {
   display: flex;
   align-items: center;
-  gap: 20px;
-  flex-wrap: wrap;
-  justify-content: center;
-  max-width: 90vw;
+  gap: 18px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: 100%;
+  padding: 2px 4px;
+}
+
+.pk-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .pk-tab {
   position: relative;
+  flex: 0 0 auto;
   background: transparent;
   border: none;
   padding: 4px 2px;
@@ -244,6 +257,7 @@
   font-weight: 600;
   color: rgba(255, 255, 255, 0.72);
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.25s ease;
 }
 
@@ -278,6 +292,7 @@
   letter-spacing: 0.16em;
   color: #ffffff;
   cursor: pointer;
+  white-space: nowrap;
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
@@ -291,8 +306,8 @@
   position: fixed;
   bottom: 24px;
   z-index: 20;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: none;
   background: transparent;
@@ -309,11 +324,69 @@
 }
 
 .pk-arrow-left {
-  left: 20px;
+  left: 14px;
 }
 
 .pk-arrow-right {
-  right: 20px;
+  right: 14px;
+}
+
+/* ── Narrow Phone Screens (<= 640px) ───────────────────── */
+@media (max-width: 640px) {
+  .pk-dex-num {
+    top: 23%;
+    font-size: 13px;
+    letter-spacing: 0.16em;
+  }
+
+  .pk-bg-name {
+    font-size: clamp(42px, 14.5vw, 76px);
+    letter-spacing: -0.025em;
+    padding: 0 12px;
+  }
+
+  .pk-center-slot {
+    width: min(300px, 78vw);
+    height: min(290px, 42vh);
+  }
+
+  .pk-orb-2,
+  .pk-orb-3 {
+    transform: scale(0.68);
+  }
+
+  .pk-bottom-bar {
+    bottom: 20px;
+    max-width: calc(100vw - 88px);
+    gap: 10px;
+  }
+
+  .pk-tabs {
+    gap: 12px;
+  }
+
+  .pk-tab {
+    font-size: 12px;
+  }
+
+  .pk-view-stats-btn {
+    font-size: 12px;
+    letter-spacing: 0.12em;
+  }
+
+  .pk-arrow {
+    bottom: 20px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .pk-arrow-left {
+    left: 6px;
+  }
+
+  .pk-arrow-right {
+    right: 6px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -79,6 +79,9 @@ function normalizePokemon(raw, species = null) {
     .sort((a, b) => a.level - b.level)
     .slice(0, 12);
 
+  const cryLatest = raw.cries?.latest || null;
+  const cryLegacy = raw.cries?.legacy || null;
+
   return {
     id: raw.id,
     slug: raw.name,
@@ -99,7 +102,9 @@ function normalizePokemon(raw, species = null) {
     animatedSprite,
     animatedShinySprite,
     sprite: raw.sprites?.front_default || artwork,
-    cry: raw.cries?.latest || raw.cries?.legacy || null,
+    cryLatest,
+    cryLegacy,
+    cry: cryLatest || cryLegacy || null,
     flavorText: englishEntry ? cleanFlavorText(englishEntry.flavor_text) : '',
     genus: englishGenus?.genus || '',
     evolutionChainUrl: species?.evolution_chain?.url || null,
