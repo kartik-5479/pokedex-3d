@@ -1,0 +1,163 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+  background: #f3da8a;
+  color: #ffffff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  touch-action: pan-y;
+}
+
+/* Smoothly transition pastel background so slide switches never flash */
+body {
+  transition: background-color 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Keep slider artwork & GPU layers rock-solid during transitions */
+.pk-artwork {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+}
+
+button,
+a {
+  font-family: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 3px;
+}
+
+/* Shared scrollbar styling for modals/drawers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+}
+
+/* ── Shared Modal & Drawer Animations ──────────────────── */
+@keyframes pk-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pk-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pk-drawer-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.92;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes pk-drawer-out {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0.92;
+  }
+}
+
+@keyframes pk-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pk-modal-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+}
+
+.pk-backdrop {
+  animation: pk-backdrop-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pk-backdrop.is-closing {
+  animation: pk-backdrop-out 0.22s ease-in forwards;
+}
+
+.pk-drawer {
+  animation: pk-drawer-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.pk-drawer.is-closing {
+  animation: pk-drawer-out 0.24s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.pk-modal {
+  animation: pk-modal-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.pk-modal.is-closing {
+  animation: pk-modal-out 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .pk-backdrop,
+  .pk-backdrop.is-closing,
+  .pk-drawer,
+  .pk-drawer.is-closing,
+  .pk-modal,
+  .pk-modal.is-closing {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
