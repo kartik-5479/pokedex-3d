@@ -618,6 +618,28 @@ export default function App() {
         menuContentColor="#111827"
       />
 
+      {/* Centered Small Top Header */}
+      <div
+        style={{
+          position: 'fixed',
+          top: isMobile ? '8.2em' : '2.35em',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 98,
+          pointerEvents: 'none',
+          whiteSpace: 'nowrap',
+          fontFamily: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+          fontSize: isMobile ? '10.5px' : '12px',
+          fontWeight: 700,
+          letterSpacing: isMobile ? '0.12em' : '0.18em',
+          textTransform: 'uppercase',
+          color: 'rgba(255, 255, 255, 0.92)',
+          textShadow: '0 2px 12px rgba(17, 24, 39, 0.16)',
+        }}
+      >
+        Dive into your childhood
+      </div>
+
       {/* Quick Action Pills (Animated toggle + Random + Browse) */}
       <div
         style={{
